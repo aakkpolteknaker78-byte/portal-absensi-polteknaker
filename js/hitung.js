@@ -77,7 +77,7 @@ function H_rekapKehadiran(d, f) {
 
 /** Mahasiswa berisiko (REQ-LAP-03). Hanya yang sudah punya minimal 1 pertemuan tercatat. */
 function H_risiko(rekapRows, ambang) {
-  ambang = Number(ambang) || 75;
+  ambang = Number(ambang) || 80;
   return rekapRows.filter(function (r) { return r.total > 0 && r.persen < ambang; })
     .sort(function (a, b) { return a.persen - b.persen; });
 }

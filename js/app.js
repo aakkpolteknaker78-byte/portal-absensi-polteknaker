@@ -205,7 +205,7 @@
         <nav class="nav">${items.map((x) => `<a href="${x.h}" data-nav="${x.h}">${ic(x.i)}<span>${esc(x.t)}</span>${x.badge ? `<span class="badge">${x.badge}</span>` : ''}</a>`).join('')}</nav>
         <div class="side-foot"><div class="help-card"><span class="row nowrap">${ic('book', 'sm')}<b>Panduan Portal</b></span><span class="muted">Semester ${esc(S.semester)} · v2.1</span>
           <button class="btn sm blk" data-intro style="margin-bottom:6px">${ic('book', 'sm')} Panduan singkat</button>
-          ${panduanUrl() ? `<a class="btn sm blk" href="${esc(panduanUrl())}" target="_blank" rel="noopener">${ic('download', 'sm')} Unduh PDF</a>` : ''}</div>
+          ${panduanInfo().url ? `<a class="btn sm blk" href="${esc(panduanInfo().url)}" target="_blank" rel="noopener">${ic('download', 'sm')} ${esc(panduanInfo().label)}</a>` : ''}</div>
           <button class="me-card" data-act="profil">${av(me.nama, me.foto)}<span class="t"><b>${esc(me.nama || me.email)}</b><small>${esc(peranLabel())}</small></span>${ic('chevR', 'sm')}</button></div></aside>
       <div class="main"><header class="head">
         <div class="greet"><h1>${sapa()}, ${esc(namaPendek(me.nama))} 👋</h1><p id="subGreet">${esc(ringkasSapa())}</p></div>
@@ -1256,7 +1256,7 @@
         <div class="grid g-half" style="margin-top:20px"><div class="card"><div class="card-h"><div><h3>${ic('link', 'sm')} Integrasi & Kredensial</h3><p>Nilai publik — bukan rahasia</p></div></div><div class="card-b stack" style="gap:14px">
           <div class="fld"><label class="row between"><span>Email Super Admin</span><span class="tag gray mono">ADMIN_EMAILS</span></label><input class="inp" data-k="ADMIN_EMAILS" value="${esc(v.ADMIN_EMAILS || '')}" ${ubah ? '' : 'disabled'}><small>Pisahkan dengan koma.</small></div>
           <div class="fld"><label class="row between"><span>OAuth Client ID (Login Google)</span><span class="tag gray mono">UI_CLIENT_ID</span></label><input class="inp mono" data-k="UI_CLIENT_ID" value="${esc(v.UI_CLIENT_ID || '')}" placeholder="xxxx.apps.googleusercontent.com" ${ubah ? '' : 'disabled'}><small>Wajib diisi agar tombol Masuk dengan Google muncul. Tambahkan alamat Vercel di Authorized JavaScript origins.</small></div>
-          ${[['PANDUAN_PDF_DOSEN', 'Tautan panduan PDF — Dosen'], ['PANDUAN_PDF_MHS', 'Tautan panduan PDF — Mahasiswa'], ['PANDUAN_PDF_ADMIN', 'Tautan panduan PDF — Admin'], ['PANDUAN_PDF', 'Tautan panduan PDF — cadangan (jika peran belum diisi)']].map((x) => `<div class="fld"><label class="row between"><span>${x[1]}</span><span class="tag gray mono">${x[0]}</span></label><input class="inp" data-k="${x[0]}" value="${esc(v[x[0]] || '')}" placeholder="https://drive.google.com/..." ${ubah ? '' : 'disabled'}></div>`).join('')}
+          ${[['PANDUAN_PDF_DOSEN', 'Tautan panduan PDF — Dosen'], ['PANDUAN_PDF_MHS', 'Tautan panduan PDF — Mahasiswa'], ['PANDUAN_PDF_PJ', 'Tautan panduan PDF — PJ Kelas'], ['PANDUAN_PDF_ADMIN', 'Tautan panduan PDF — Admin'], ['PANDUAN_PDF', 'Tautan panduan PDF — cadangan (jika peran belum diisi)']].map((x) => `<div class="fld"><label class="row between"><span>${x[1]}</span><span class="tag gray mono">${x[0]}</span></label><input class="inp" data-k="${x[0]}" value="${esc(v[x[0]] || '')}" placeholder="https://drive.google.com/..." ${ubah ? '' : 'disabled'}></div>`).join('')}
           <div class="fld"><label class="row between"><span>Label semester</span><span class="tag gray mono">SEMESTER</span></label><input class="inp" data-k="SEMESTER" value="${esc(v.SEMESTER || '')}" ${ubah ? '' : 'disabled'}></div></div></div>
           <div class="card"><div class="card-h"><div><h3>${ic('shield', 'sm')} Status Layanan & Keamanan</h3><p>Rahasia disimpan di Script Properties</p></div></div><div class="card-b stack" style="gap:12px">
           ${Object.keys(d.rahasia).map((k) => `<div class="li"><span class="tile sm ${d.rahasia[k] ? 'green' : 'red'}">${ic(d.rahasia[k] ? 'lock' : 'alert', 'sm')}</span><div class="t"><b class="mono">${k}</b><small>${d.rahasia[k] ? 'Tersimpan aman (tidak ditampilkan)' : 'Belum ada — jalankan setupAppEnvironment()'}</small></div></div>`).join('')}
@@ -1316,10 +1316,12 @@
   }
 
   /** Tautan panduan PDF sesuai peran; jika kosong, pakai tautan cadangan PANDUAN_PDF. */
-  function panduanUrl() {
+  function panduanInfo() {
     const c = S.config || {};
-    const k = isAdmin() ? 'PANDUAN_PDF_ADMIN' : isDosen() ? 'PANDUAN_PDF_DOSEN' : 'PANDUAN_PDF_MHS';
-    return c[k] || c.PANDUAN_PDF || '';
+    const peran = isAdmin() ? ['PANDUAN_PDF_ADMIN', 'Panduan Admin (PDF)'] : isDosen() ? ['PANDUAN_PDF_DOSEN', 'Panduan Dosen (PDF)']
+      : isPJ() ? ['PANDUAN_PDF_PJ', 'Panduan PJ Kelas (PDF)'] : ['PANDUAN_PDF_MHS', 'Panduan Mahasiswa (PDF)'];
+    const url = c[peran[0]] || (peran[0] === 'PANDUAN_PDF_PJ' ? c.PANDUAN_PDF_MHS : '') || c.PANDUAN_PDF || '';
+    return { url, label: peran[1] };
   }
 
   function pgProfil(view) {
@@ -1329,7 +1331,7 @@
         <dl class="kv"><dt>Email Gmail</dt><dd>${esc(me.email)}</dd>${me.nim ? `<dt>NIM</dt><dd class="mono">${esc(me.nim)}</dd>` : ''}${me.prodi ? `<dt>Prodi</dt><dd>${esc(me.prodi)} — ${esc(PRODI_NAMA[me.prodi] || '')}</dd>` : ''}<dt>Semester</dt><dd>${esc(S.semester)}</dd><dt>Kelas terkait</dt><dd>${S.kelas.length} kelas${isPJ() ? ' · PJ di ' + me.pjKelas.length + ' kelas' : ''}</dd></dl>
         <div class="note info">${ic('lock', 'sm')}<p>Satu Gmail hanya untuk satu peran${me.nim ? ', dan NIM Anda terkunci ke Gmail ini' : ''}. Salah akun? Hubungi Admin Akademik / Admin Prodi untuk Reset.</p></div></div>
         <div class="stack"><div class="card card-p stack" style="gap:12px"><b>Tampilan</b><div class="li"><div class="t"><b>Mode gelap</b><small>Disimpan di perangkat ini</small></div><label class="switch"><input type="checkbox" id="swTema" ${tema.get() === 'dark' ? 'checked' : ''}><span></span></label></div></div>
-        <div class="card card-p stack" style="gap:10px">${panduanUrl() ? `<a class="btn blk" href="${esc(panduanUrl())}" target="_blank" rel="noopener">${ic('book', 'sm')} Panduan Portal (PDF)</a>` : ''}<a class="btn blk" href="privacy.html">${ic('shield', 'sm')} Kebijakan Privasi</a>
+        <div class="card card-p stack" style="gap:10px">${panduanInfo().url ? `<a class="btn blk" href="${esc(panduanInfo().url)}" target="_blank" rel="noopener">${ic('book', 'sm')} ${esc(panduanInfo().label)}</a>` : ''}<a class="btn blk" href="privacy.html">${ic('shield', 'sm')} Kebijakan Privasi</a>
         <button class="btn bad blk" data-keluar>${ic('logout', 'sm')} ${API.demo ? 'Keluar dari Mode Demo' : 'Keluar'}</button></div>
         <p class="muted small" style="text-align:center;margin:0">Portal Absensi & Pengumpulan Tugas Polteknaker v2.1 · Subbagian AAKK</p></div></div>`;
     $('#swTema').onchange = (e) => tema.set(e.target.checked ? 'dark' : 'light');
