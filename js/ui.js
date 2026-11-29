@@ -57,7 +57,7 @@
     zap: '<path d="M13 2 3 14h9l-1 8 10-12h-9z"/>'
   };
   const ic = (n, cls) => `<svg class="ico ${cls || ''}" viewBox="0 0 24 24" aria-hidden="true">${P[n] || P.info}</svg>`;
-  const LOGO = `<svg class="logo" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="#2563EB"/><circle cx="24" cy="24" r="17" fill="none" stroke="#fff" stroke-width="2" stroke-dasharray="4 3"/><path d="M24 12l9 4v7c0 6-4 10-9 12-5-2-9-6-9-12v-7z" fill="#fff"/><path d="M19.5 24l3 3 6-6" fill="none" stroke="#2563EB" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  const LOGO = `<img class="logo logo-terang" src="img/logo-terang.png" alt="Logo Polteknaker" width="40" height="40"><img class="logo logo-gelap" src="img/logo-gelap.png" alt="" aria-hidden="true" width="40" height="40">`;
 
   const esc = (s) => String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const $ = (s, r) => (r || document).querySelector(s);

@@ -204,6 +204,7 @@
       <aside class="side" aria-label="Menu utama"><div class="side-top"><div class="brand">${UI.LOGO}<div><b>Portal Absensi</b><small>Politeknik Ketenagakerjaan</small></div></div></div>
         <nav class="nav">${items.map((x) => `<a href="${x.h}" data-nav="${x.h}">${ic(x.i)}<span>${esc(x.t)}</span>${x.badge ? `<span class="badge">${x.badge}</span>` : ''}</a>`).join('')}</nav>
         <div class="side-foot"><div class="help-card"><span class="row nowrap">${ic('book', 'sm')}<b>Panduan Portal</b></span><span class="muted">Semester ${esc(S.semester)} · v2.1</span>
+          <button class="btn sm blk" data-intro style="margin-bottom:6px">${ic('book', 'sm')} Panduan singkat</button>
           ${S.config.PANDUAN_PDF ? `<a class="btn sm blk" href="${esc(S.config.PANDUAN_PDF)}" target="_blank" rel="noopener">${ic('download', 'sm')} Unduh PDF</a>` : ''}</div>
           <button class="me-card" data-act="profil">${av(me.nama, me.foto)}<span class="t"><b>${esc(me.nama || me.email)}</b><small>${esc(peranLabel())}</small></span>${ic('chevR', 'sm')}</button></div></aside>
       <div class="main"><header class="head">
@@ -302,6 +303,8 @@
     if (!S.me) return;
     if (S.me.peran === 'BARU') return viewDaftar();
     if (!$('#view')) renderShell();
+    if (!root._introOn) { root._introOn = true; root.addEventListener('click', (e) => { if (e.target.closest('[data-intro]')) { e.preventDefault(); tampilkanIntro(true); } }); }
+    if (!S.introTampil) { S.introTampil = true; setTimeout(() => tampilkanIntro(false), 400); }
     stopPoll();
     const { path, q } = parseHash(location.hash);
     let fn = null, m = null;
@@ -603,7 +606,7 @@
     pakai(view, 'kelasList', {}, (list) => {
       if (isAdmin()) {
         let prodi = q.get('prodi') || '';
-        view.innerHTML = pageH(judul, `${list.length} kelas · Semester ${esc(S.semester)}`, `<button class="btn" data-impor>${ic('upload', 'sm')} Impor Mahasiswa</button><button class="btn pri" data-baru>${ic('plus', 'sm')} Tambah Kelas</button>`)
+        view.innerHTML = pageH(judul, `${list.length} kelas · Semester ${esc(S.semester)}`, `${API.demo ? '' : `<button class="btn" data-impor-csv>${ic('upload', 'sm')} Impor CSV</button>`}<button class="btn" data-impor>${ic('upload', 'sm')} Impor Mahasiswa</button><button class="btn pri" data-baru>${ic('plus', 'sm')} Tambah Kelas</button>`)
           + `<div class="card" style="padding-top:16px" id="tKelas"></div>`;
         const t = Tabel($('#tKelas'), { rows: list, placeholder: 'Cari kode, mata kuliah, kelas, dosen…', sort: 'prodi',
           tools: S.me.peran !== 'PRODI' ? `<select class="inp" style="width:auto;height:42px" data-fp><option value="">Semua prodi</option>${PRODI.map((p) => `<option ${p === prodi ? 'selected' : ''}>${p}</option>`).join('')}</select>` : '',
@@ -615,6 +618,7 @@
         const fp = $('[data-fp]', view); if (fp) fp.onchange = () => { prodi = fp.value; t.redraw(); };
         $('[data-baru]', view).onclick = () => formKelas();
         $('[data-impor]', view).onclick = () => imporMhs(list);
+        const ic2 = $('[data-impor-csv]', view); if (ic2) ic2.onclick = () => imporAkademik();
         view._kelasList = list;
         if (!view._editOn) { view._editOn = true; view.addEventListener('click', (e) => { const b = e.target.closest('[data-edit]'); if (b && view._kelasList) formKelas(view._kelasList.find((k) => k.kelas_id === b.dataset.edit)); }); }
         return;
@@ -660,6 +664,74 @@
     const jalan = async (dry, b) => { b.classList.add('busy'); try { const r = await API.call('mhsImpor', { rows: rows(), dryRun: dry }); m.$('#imHasil').innerHTML = `<div class="note ${dry ? 'info' : 'ok'}">${ic(dry ? 'info' : 'checkC', 'sm')}<p>${dry ? 'Hasil pindai' : 'Impor selesai'}: <b>${r.baru}</b> mahasiswa baru, <b>${r.peserta}</b> relasi peserta baru.</p></div>`; if (!dry) { API.basi(['kelasList', 'akunList']); } } catch (e) { toast(errMsg(e), 'bad'); } b.classList.remove('busy'); };
     m.$('[data-pindai]').onclick = (e) => jalan(true, e.currentTarget);
     m.$('[data-ok]').onclick = (e) => jalan(false, e.currentTarget);
+  }
+
+  /** Parser CSV sederhana: mendukung kutip ganda, pemisah koma atau titik koma (dideteksi dari baris pertama). */
+  function parseCsv(teks) {
+    const pemisah = (teks.split(/\r?\n/)[0] || '').split(';').length > (teks.split(/\r?\n/)[0] || '').split(',').length ? ';' : ',';
+    const rows = []; let row = [], cur = '', q = false;
+    for (let i = 0; i < teks.length; i++) {
+      const c = teks[i];
+      if (q) { if (c === '"') { if (teks[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += c; }
+      else if (c === '"') q = true;
+      else if (c === pemisah) { row.push(cur); cur = ''; }
+      else if (c === '\n' || c === '\r') { if (c === '\r' && teks[i + 1] === '\n') i++; row.push(cur); rows.push(row); row = []; cur = ''; }
+      else cur += c;
+    }
+    if (cur || row.length) { row.push(cur); rows.push(row); }
+    return rows.filter((r) => r.some((x) => x.trim()));
+  }
+
+  /** Modal impor data akademik: mahasiswa → kelas → peserta, plus daftar dosen yang belum tertaut. */
+  function imporAkademik() {
+    const blok = (id, judul, berkas, kolom) => `<div class="sec" style="margin-bottom:12px"><b>${judul}</b> <small class="muted">${berkas} · kolom: ${kolom}</small>
+      <div class="row" style="margin-top:8px"><input type="file" accept=".csv,text/csv" id="f_${id}"><button class="btn sm" data-pindai="${id}">Pindai</button><button class="btn sm pri" data-impor="${id}">Impor</button></div><div id="h_${id}" style="margin-top:8px"></div></div>`;
+    const m = modal({ title: 'Impor Data Akademik', sub: 'Unggah CSV sesuai urutan. Aman diulang: data yang sudah ada dilewati.', icon: 'upload', size: 'lg',
+      body: `${blok('mhs', '1. Mahasiswa', 'mahasiswa.csv', 'nim, nama, prodi, angkatan')}${blok('kls', '2. Kelas & jadwal', 'kelas.csv', 'prodi, kode_mk, nama_mk, nama_kelas, sks, dosen_pengampu, ruang, hari, jam')}${blok('psr', '3. Peserta', 'peserta.csv', 'nim, id_kelas')}
+        <div class="sec"><b>Dosen belum tertaut</b><p class="small muted" style="margin:4px 0 8px">Dosen yang belum mendaftar atau belum disetujui, atau namanya ganda, muncul di sini. Dosen yang mendaftar dengan nama yang sama akan tertaut otomatis saat disetujui.</p><button class="btn sm" data-cocok>Cek daftar</button><div id="cocokHasil" style="margin-top:8px"></div></div>`,
+      foot: '<button class="btn" data-x2>Tutup</button>' });
+    m.$('[data-x2]').onclick = m.close;
+    const aksiPer = { mhs: 'mhsImpor', kls: 'kelasImpor', psr: 'pesertaImpor' };
+    const tulis = (id, hasil, dry) => {
+      const h = m.$('#h_' + id), info = dry ? 'info' : 'ok';
+      let teks = '', daftar = '';
+      if (id === 'mhs') teks = `<b>${hasil.baru}</b> mahasiswa baru, <b>${hasil.ubah}</b> diperbarui.`;
+      if (id === 'kls') {
+        teks = `<b>${hasil.baru}</b> kelas baru, <b>${hasil.lewati}</b> sudah ada (dilewati), <b>${hasil.salah}</b> baris tidak valid.`;
+        if (hasil.belumCocok && hasil.belumCocok.length) daftar = `<p class="small">Dosen belum terdaftar: ${hasil.belumCocok.map(esc).join(', ')}</p>`;
+        if (hasil.ganda && hasil.ganda.length) daftar += `<p class="small">Nama ganda, perlu dipilih manual: ${hasil.ganda.map(esc).join(', ')}</p>`;
+      }
+      if (id === 'psr') {
+        teks = `<b>${hasil.peserta}</b> peserta baru, <b>${hasil.mhsBaru}</b> mahasiswa dibuat sementara (nama kosong), <b>${hasil.lewati}</b> sudah terdaftar, <b>${hasil.salah}</b> tidak valid.`;
+        if (hasil.kelasTidakDitemukan && hasil.kelasTidakDitemukan.length) daftar = `<p class="small">Kelas tidak ditemukan: ${hasil.kelasTidakDitemukan.slice(0, 10).map(esc).join(', ')}${hasil.kelasTidakDitemukan.length > 10 ? ' …' : ''}</p>`;
+      }
+      h.innerHTML = `<div class="note ${info}">${ic(dry ? 'info' : 'checkC', 'sm')}<div><p style="margin:0">${dry ? 'Hasil pindai' : 'Impor selesai'}: ${teks}</p>${daftar}</div></div>`;
+    };
+    const jalan = async (id, dry, b) => {
+      const berkas = m.$('#f_' + id).files[0];
+      if (!berkas) { toast('Pilih berkas CSV dulu', 'bad'); return; }
+      b.classList.add('busy');
+      try {
+        const baris = parseCsv(await berkas.text());
+        if (baris.length < 2) throw new Error('Berkas kosong atau hanya berisi judul kolom.');
+        const kepala = baris.shift().map((x) => x.trim().toLowerCase());
+        const rows = baris.map((r) => Object.fromEntries(kepala.map((k, i) => [k, (r[i] || '').trim()])));
+        const hasil = await API.call(aksiPer[id], { rows, dryRun: dry });
+        tulis(id, hasil, dry);
+        if (!dry) API.basi(['kelasList', 'akunList', 'dashboard', 'me']);
+      } catch (e) { toast(errMsg(e), 'bad'); }
+      b.classList.remove('busy');
+    };
+    m.$$('[data-pindai]').forEach((b) => { b.onclick = () => jalan(b.dataset.pindai, true, b); });
+    m.$$('[data-impor]').forEach((b) => { b.onclick = () => jalan(b.dataset.impor, false, b); });
+    m.$('[data-cocok]').onclick = async (e) => {
+      const b = e.currentTarget; b.classList.add('busy');
+      try {
+        const r = await API.call('dosenBelumCocok', {});
+        m.$('#cocokHasil').innerHTML = r.jumlah ? `<p class="small muted">${r.jumlah} pengampu belum tertaut${r.jumlah > r.daftar.length ? ` (menampilkan ${r.daftar.length})` : ''}.</p><div class="tbl-wrap" style="max-height:260px"><table class="tbl compact"><tbody>${r.daftar.map((x) => `<tr><td>${esc(x.nama)}</td><td class="small">${esc(x.prodi)} · ${esc(x.nama_mk)} · ${esc(x.nama_kelas)}</td><td><span class="pill">${esc(x.status)}</span></td></tr>`).join('')}</tbody></table></div>` : '<p class="small">Semua pengampu sudah tertaut.</p>';
+      } catch (err) { toast(errMsg(err), 'bad'); }
+      b.classList.remove('busy');
+    };
   }
 
   /* ---------- detail kelas: grid P1–P14 + daftar pertemuan ---------- */
@@ -1215,6 +1287,34 @@
   }
 
   /* ================= PROFIL ================= */
+  /* ---------- panduan singkat per peran (pop-up awal) ---------- */
+  const INTRO = {
+    DOSEN: { judul: 'Selamat datang, Dosen', langkah: [
+      'Pilih <b>Jadwal &amp; BAP</b> untuk melihat kelas yang Anda ampu.',
+      'Di kelas, klik <b>Pertemuan Baru</b> lalu isi topik dan tandai H / I / S / A tiap mahasiswa.',
+      'Untuk presensi cepat, klik <b>Buka QR</b> lalu tampilkan layar ke kelas. Kode berganti tiap 30 detik.',
+      'Verifikasi draf BAP dari PJ kelas di menu <b>Verifikasi Draf</b>.' ] },
+    MHS: { judul: 'Selamat datang, Mahasiswa', langkah: [
+      'Lihat kelas dan jadwal Anda di <b>Beranda</b>, dan persentase kehadiran di <b>Kehadiran</b>.',
+      'Untuk presensi, klik <b>Scan QR</b>, lalu arahkan kamera ke layar dosen atau ketik kode 6 huruf.',
+      'Kumpulkan tugas lewat menu <b>Tugas</b>. Format yang diterima: PDF, DOC, DOCX, JPG, JPEG, PNG.' ] },
+    ADMIN: { judul: 'Selamat datang, Admin', langkah: [
+      'Gunakan filter <b>prodi</b> di Dashboard untuk melihat data sesuai cakupan Anda.',
+      'Impor data akademik dari halaman <b>Kelas</b>, tombol <b>Impor CSV</b>: mahasiswa, lalu kelas, lalu peserta.',
+      'Setujui akun dosen dan kelola akun di <b>Kelola Akun</b>.',
+      'Buat rekap dan laporan dari <b>Laporan &amp; Rekap</b>.' ] } };
+  function tampilkanIntro(paksa) {
+    const grup = isAdmin() ? 'ADMIN' : isDosen() ? 'DOSEN' : 'MHS';
+    const kunci = 'pa_intro_' + grup;
+    if (!paksa && localStorage.getItem(kunci) === '1') return;
+    const c = INTRO[grup];
+    const m = modal({ title: c.judul, sub: 'Panduan singkat untuk peran Anda. Panduan lengkap ada di sidebar.', icon: 'book', size: 'sm',
+      body: `<ol style="margin:0;padding-left:20px;display:grid;gap:8px">${c.langkah.map((x) => `<li>${x}</li>`).join('')}</ol>
+        <label class="row nowrap" style="margin-top:14px;cursor:pointer"><input type="checkbox" id="introSkip" ${localStorage.getItem(kunci) === '1' ? 'checked' : ''}> Jangan tampilkan lagi</label>`,
+      foot: '<button class="btn pri" data-ok>Mengerti</button>' });
+    m.$('[data-ok]').onclick = () => { if (m.$('#introSkip').checked) localStorage.setItem(kunci, '1'); else localStorage.removeItem(kunci); m.close(); };
+  }
+
   function pgProfil(view) {
     const me = S.me;
     view.innerHTML = pageH('Profil & Akun', 'Informasi akun dan preferensi tampilan.')

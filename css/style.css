@@ -414,3 +414,9 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .tugas-c > *, .mk > *, .card-b > *, .list > * { min-width: 0; }
 .li > .btn { flex-shrink: 0; }
 .bar-row { min-width: 0; } .bar-row .row > span:last-child { flex-shrink: 0; }
+
+/* Logo Polteknaker: biru untuk tema terang, putih untuk tema gelap */
+.logo { object-fit: contain; }
+.logo-gelap { display: none; }
+html[data-theme="dark"] .logo-terang { display: none; }
+html[data-theme="dark"] .logo-gelap { display: block; }
